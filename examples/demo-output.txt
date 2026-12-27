@@ -1,0 +1,53 @@
+Initialised /tmp/kidsinc-demo.db (user_version 2)
+Seeded sample data into /tmp/kidsinc-demo.db
+
+== balance_by_child ==
+child    charges  gross_eur  subsidy_eur  net_eur  paid_eur  balance_eur
+-------  -------  ---------  -----------  -------  --------  -----------
+Child A  5        1447.22    794.87       652.35   565.92    86.43      
+Child B  5        1447.22    749.87       697.35   559.08    138.27     
+
+== shortfall_explainer ==
+due_on      child    period              description                     balance_eur  running_total_eur  biggest_first_rank
+----------  -------  ------------------  ------------------------------  -----------  -----------------  ------------------
+2027-01-20  Child B  2027-february-camp  February camp                   51.84        51.84              3                 
+2027-02-01  Child A  2027-spring-term    Spring term deposit instalment  86.43        138.27             1                 
+2027-02-01  Child B  2027-spring-term    Spring term deposit instalment  86.43        224.70             1                 
+
+== monthly_cashflow ==
+month    billed_net_eur  paid_eur  month_gap_eur  cumulative_gap_eur  payments  charges
+-------  --------------  --------  -------------  ------------------  --------  -------
+2026-09  720.00          720.00    0.00           0.00                1         2      
+2026-12  160.00          160.00    0.00           0.00                1         2      
+2027-01  296.84          255.00    41.84          41.84               3         3      
+2027-02  172.86          0.00      172.86         214.70              0         2      
+
+== subsidy_cliff ==
+label         gross_eur  subsidy_eur  family_pays_eur
+------------  ---------  -----------  ---------------
+as-is         2894.44    1544.74      1349.70        
+-25% subsidy  2894.44    1158.56      1735.88        
+-50% subsidy  2894.44    772.37       2122.07        
+no subsidy    2894.44    0.00         2894.44        
+
+== payment_plan ==
+instalment  pay_on      amount_eur  remaining_after_eur
+----------  ----------  ----------  -------------------
+1           2026-12-27  50.00       174.70             
+2           2027-01-03  50.00       124.70             
+3           2027-01-10  50.00       74.70              
+4           2027-01-17  50.00       24.70              
+5           2027-01-24  24.70       0.00               
+
+== subsidy variance check (February claims disagree by design) ==
+child    period              expected_cents  applied_cents  variance_cents
+-------  ------------------  --------------  -------------  --------------
+Child A  2026-autumn-term    54000           54000          0             
+Child B  2026-autumn-term    54000           54000          0             
+Child A  2027-february-camp  9600            9630           30            
+Child B  2027-february-camp  9600            9630           30            
+
+== unallocated payments ==
+paid_on     reference        unallocated_cents
+----------  ---------------  -----------------
+2027-01-19  PAY-UNALLOCATED  1000             

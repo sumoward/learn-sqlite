@@ -1,0 +1,68 @@
+#!/bin/sh
+# kidsinc-ledger -- thin wrapper around the sqlite3 CLI.
+# All logic lives in SQL; this script only picks files and formats output.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+DB=${KIDSINC_DB:-"$ROOT/kidsinc.db"}
+
+usage() {
+    cat <<'EOF'
+Usage: kidsinc-ledger <command> [args]
+
+  init              create the database and apply schema migrations
+  seed              load seed/sample_data.sql (illustrative data)
+  report [name]     run a report from queries/ (default: balance_by_child)
+  reports           list available reports
+  sql "<query>"     run one ad-hoc query
+  shell             open an interactive sqlite3 shell on the database
+
+Environment: KIDSINC_DB overrides the database path (default ./kidsinc.db
+next to the repo root).
+EOF
+}
+
+# Every connection must opt in to foreign-key enforcement; SQLite defaults
+# it OFF for backwards compatibility. WAL lets a reader run during a write.
+run_sqlite() {
+    sqlite3 -bail -cmd 'PRAGMA foreign_keys = ON;' "$@"
+}
+
+cmd=${1:-}
+case "$cmd" in
+    init)
+        run_sqlite "$DB" 'PRAGMA journal_mode = WAL;' >/dev/null
+        run_sqlite "$DB" \
+            ".read $ROOT/schema/001_init.sql" \
+            ".read $ROOT/schema/002_views_triggers.sql"
+        echo "Initialised $DB (user_version $(run_sqlite -noheader -list "$DB" 'PRAGMA user_version;'))"
+        ;;
+    seed)
+        run_sqlite "$DB" ".read $ROOT/seed/sample_data.sql"
+        echo "Seeded sample data into $DB"
+        ;;
+    report)
+        name=${2:-balance_by_child}
+        file="$ROOT/queries/$name.sql"
+        [ -f "$file" ] || { echo "No such report: $name (try: kidsinc-ledger reports)" >&2; exit 2; }
+        run_sqlite -header -column "$DB" ".read $file"
+        ;;
+    reports)
+        for f in "$ROOT"/queries/*.sql; do basename "$f" .sql; done
+        ;;
+    sql)
+        [ $# -ge 2 ] || { usage >&2; exit 2; }
+        run_sqlite -header -column "$DB" "$2"
+        ;;
+    shell)
+        run_sqlite "$DB"
+        ;;
+    ''|-h|--help|help)
+        usage
+        ;;
+    *)
+        echo "Unknown command: $cmd" >&2
+        usage >&2
+        exit 2
+        ;;
+esac

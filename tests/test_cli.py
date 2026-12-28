@@ -124,6 +124,24 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Child B", result.stdout)
 
+    def test_sqliterc_does_not_change_script_behaviour(self):
+        # The shell finds ~/.sqliterc through the password database, not $HOME,
+        # so a shim stands in for it; a later -init replaces this one.
+        rc = self.tmp / "sqliterc"
+        rc.write_text(".stats on\n")
+        shim = self.tmp / "sqlite3"
+        shim.write_text(f'#!/bin/sh\nexec "{shutil.which("sqlite3")}" -init "{rc}" "$@"\n')
+        shim.chmod(0o755)
+        env = dict(os.environ, KIDSINC_DB=str(self.db),
+                   PATH=f"{self.tmp}{os.pathsep}{os.environ['PATH']}")
+        for args in (["init"], ["seed"], ["report", "shortfall_explainer"]):
+            result = subprocess.run(
+                ["sh", str(ROOT / "bin" / "kidsinc-ledger"), *args], env=env,
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("Memory Used", result.stdout)
+        self.assertEqual(self.query("PRAGMA user_version"), [(3,)])
+
     def test_old_sqlite_is_refused(self):
         fake = self.tmp / "sqlite3"
         fake.write_text("#!/bin/sh\necho '3.37.2 2022-01-06'\n")

@@ -126,7 +126,7 @@ Reports run with `PRAGMA query_only`.
 
 ## Tests
 
-52 tests. SQLite ships no test framework for application SQL, so the
+57 tests. SQLite ships no test framework for application SQL, so the
 harness is Python's standard-library `unittest`:
 
 ```sh

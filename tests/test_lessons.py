@@ -47,6 +47,16 @@ class LessonTests(unittest.TestCase):
                 for expected in EXPECTED[path.name[:2]]:
                     self.assertIn(expected, lines)
 
+    def test_capacity_lesson_guards_a_room_with_one_booking(self):
+        lesson = next(p for p in LESSONS if p.name.startswith("06"))
+        extra = ("\nDELETE FROM booking WHERE id <> 1;\n"
+                 "UPDATE booking SET people = 5 WHERE id = 1;\n"
+                 "SELECT 'booked', people FROM booking;\n")
+        result = subprocess.run(
+            ["sqlite3", "-list", ":memory:"], input=lesson.read_text() + extra,
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.stdout.splitlines()[-1], "booked|3")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,5 +29,5 @@
 7. Next: Day 12, learn-python — FOI evidence pack builder.
 8. Review: fixed the faults listed in
    [AI-Lessons-Learned](AI-Lessons-Learned), added migration 003, ten
-   lessons, CLI and lesson tests (52 tests in all) and CI in
+   lessons, CLI and lesson tests (57 tests in all) and CI in
    `.github/workflows/`.

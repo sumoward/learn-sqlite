@@ -49,7 +49,8 @@ CREATE TRIGGER trg_room_capacity_update
 BEFORE UPDATE OF people ON booking
 BEGIN
     SELECT RAISE(ABORT, 'room is full')
-    WHERE (SELECT SUM(people) FROM booking WHERE room_id = NEW.room_id AND id <> OLD.id)
+    WHERE (SELECT COALESCE(SUM(people), 0) FROM booking
+            WHERE room_id = NEW.room_id AND id <> OLD.id)
           + NEW.people > (SELECT seats FROM room WHERE id = NEW.room_id);
 END;
 INSERT INTO booking (room_id, people) VALUES (1, 1);

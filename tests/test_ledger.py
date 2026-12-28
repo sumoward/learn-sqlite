@@ -18,8 +18,8 @@ def fresh_db(seed=True):
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")
-    for name in ("001_init.sql", "002_views_triggers.sql"):
-        db.executescript((ROOT / "schema" / name).read_text())
+    for path in sorted((ROOT / "schema").glob("*.sql")):
+        db.executescript(path.read_text())
     if seed:
         db.executescript((ROOT / "seed" / "sample_data.sql").read_text())
     return db
@@ -34,7 +34,7 @@ class SchemaTests(unittest.TestCase):
         self.db = fresh_db()
 
     def test_migrations_set_user_version(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
 
     def test_generated_net_cannot_desync(self):
         row = self.db.execute(
@@ -119,6 +119,94 @@ class AllocationTriggerTests(unittest.TestCase):
         self.assertEqual(after, before + 1)
 
 
+class UpdateGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.db = fresh_db()
+
+    def assert_rejected(self, sql, message, params=()):
+        with self.assertRaisesRegex(sqlite3.IntegrityError, message):
+            self.db.execute(sql, params)
+
+    def test_updating_allocation_cannot_exceed_charge(self):
+        self.db.execute("UPDATE payment SET amount_cents = 999999 WHERE id = 1")
+        self.assert_rejected(
+            "UPDATE payment_allocation SET amount_cents = 36001"
+            " WHERE payment_id = 1 AND charge_id = 1",
+            "exceeds net amount")
+
+    def test_updating_allocation_cannot_exceed_payment(self):
+        self.assert_rejected(
+            "UPDATE payment_allocation SET charge_id = 9, amount_cents = 8001"
+            " WHERE payment_id = 2 AND charge_id = 3",
+            "exceed payment amount")
+
+    def test_valid_allocation_update_allowed(self):
+        self.db.execute(
+            "UPDATE payment_allocation SET amount_cents = 36000"
+            " WHERE payment_id = 1 AND charge_id = 1")
+        self.db.execute(
+            "UPDATE payment_allocation SET charge_id = 9"
+            " WHERE payment_id = 2 AND charge_id = 3")
+
+    def test_charge_cannot_drop_below_allocated(self):
+        self.assert_rejected(
+            "UPDATE charge SET subsidy_cents = gross_cents WHERE id = 1",
+            "below amount already allocated")
+        self.db.execute("UPDATE charge SET subsidy_cents = 9630 WHERE id = 9")
+
+    def test_payment_cannot_drop_below_allocated(self):
+        self.assert_rejected(
+            "UPDATE payment SET amount_cents = 71999 WHERE id = 1",
+            "below amount already allocated")
+        self.db.execute("UPDATE payment SET amount_cents = 72000 WHERE id = 1")
+
+    def test_impossible_or_non_iso_dates_rejected(self):
+        for bad in ("2027-02-30", "2027-01-01 10:00", "2460000", "12:00"):
+            with self.subTest(bad=bad):
+                self.assert_rejected(
+                    "INSERT INTO payment (paid_on, amount_cents, reference)"
+                    " VALUES (?, 1, 'PAY-BAD')", "paid_on", (bad,))
+                self.assert_rejected(
+                    "UPDATE payment SET paid_on = ? WHERE id = 1",
+                    "paid_on", (bad,))
+                self.assert_rejected(
+                    "INSERT INTO charge (child_id, period_id, description,"
+                    " gross_cents, due_on) VALUES (1, 1, 'x', 1, ?)",
+                    "due_on", (bad,))
+                self.assert_rejected(
+                    "UPDATE charge SET due_on = ? WHERE id = 1",
+                    "due_on", (bad,))
+                self.assert_rejected(
+                    "INSERT INTO service_period (label, kind, starts_on,"
+                    " ends_on) VALUES ('x', 'term', '2000-01-01', ?)",
+                    "period dates", (bad,))
+                self.assert_rejected(
+                    "UPDATE service_period SET starts_on = ? WHERE id = 1",
+                    "period dates", (bad,))
+
+    def test_leap_day_accepted(self):
+        self.db.execute(
+            "INSERT INTO payment (paid_on, amount_cents, reference)"
+            " VALUES ('2028-02-29', 1, 'PAY-LEAP')")
+
+    def test_payment_amendment_and_deletion_are_audited(self):
+        self.db.execute("UPDATE payment SET note = 'checked' WHERE id = 5")
+        self.db.execute("DELETE FROM payment WHERE id = 5")
+        events = [r[0] for r in self.db.execute(
+            "SELECT event FROM audit_log ORDER BY id DESC LIMIT 2")]
+        self.assertEqual(events, ["payment_deleted", "payment_amended"])
+
+    def test_amendment_audit_shows_method_and_note_changes(self):
+        self.db.execute(
+            "UPDATE payment SET method = 'cash', note = 'at desk' WHERE id = 5")
+        before, after = self.db.execute(
+            "SELECT detail FROM audit_log ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0].split(" -> ")
+        self.assertNotIn("at desk", before)
+        self.assertIn(" cash ", after)
+        self.assertIn("note 'at desk'", after)
+
+
 class ReportTests(unittest.TestCase):
     def setUp(self):
         self.db = fresh_db()
@@ -178,6 +266,30 @@ class ReportTests(unittest.TestCase):
         rows = run_query(self.db, "monthly_cashflow")
         # Billed net minus paid = outstanding minus unallocated overpayment.
         self.assertEqual(rows[-1]["cumulative_gap_eur"], "214.70")
+
+    def test_first_charge_has_no_change_value(self):
+        rows = run_query(self.db, "running_balance")
+        first = [r for r in rows if r["child"] == "Child A"][0]
+        self.assertIsNone(first["change_eur"])
+
+    def test_cashflow_counts_fully_subsidised_charges(self):
+        rows = {r["month"]: r for r in run_query(self.db, "monthly_cashflow")}
+        self.assertEqual(rows["2027-01"]["charges"], 4)
+        self.assertEqual(rows["2027-01"]["payments"], 3)
+
+    def test_json_report_on_empty_ledger(self):
+        doc = json.loads(
+            run_query(fresh_db(seed=False), "json_report")[0]["report_json"])
+        self.assertEqual(doc["total_balance_cents"], 0)
+        self.assertEqual(doc["children"], [])
+
+    def test_subsidy_cliff_columns_add_up_on_half_cents(self):
+        self.db.execute("UPDATE charge SET subsidy_cents = 11358 WHERE id = 9")
+        for row in run_query(self.db, "subsidy_cliff"):
+            gross, subsidy, pays = (
+                round(float(row[key]) * 100)
+                for key in ("gross_eur", "subsidy_eur", "family_pays_eur"))
+            self.assertEqual(gross, subsidy + pays)
 
     def test_json_report(self):
         doc = json.loads(run_query(self.db, "json_report")[0]["report_json"])

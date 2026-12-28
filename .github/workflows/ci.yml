@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (SQLite ${{ matrix.sqlite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sqlite: system
+          # Oldest supported.
+          - sqlite: 3.38.0
+            year: 2022
+            archive: sqlite-amalgamation-3380000
+            sha256: e055f6054e97747a135c89e36520c0a423249e8a91c5fc445163f4a6adb20df6
+          # Exits early when -bail is combined with -cmd.
+          - sqlite: 3.53.0
+            year: 2026
+            archive: sqlite-amalgamation-3530000
+            sha256: bf3733d7c71b3ab0f6fd8a9ea0052ad87fa037d94333e14ce09878ba3492c3b0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build SQLite ${{ matrix.sqlite }}
+        if: matrix.sqlite != 'system'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://sqlite.org/${{ matrix.year }}/${{ matrix.archive }}.zip"
+          echo "${{ matrix.sha256 }}  ${{ matrix.archive }}.zip" | sha256sum -c -
+          unzip -q "${{ matrix.archive }}.zip"
+          mkdir build
+          # shellcheck disable=SC2086  # flags and libs are word lists
+          {
+          flags="-O1 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_FTS5"
+          libs="-lpthread -ldl -lm"
+          gcc $flags -fPIC -shared "${{ matrix.archive }}/sqlite3.c" -o build/libsqlite3.so.0 $libs
+          gcc $flags "${{ matrix.archive }}/shell.c" "${{ matrix.archive }}/sqlite3.c" -o build/sqlite3 $libs
+          }
+          echo "$PWD/build" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$PWD/build" >> "$GITHUB_ENV"
+
+      - name: Check the CLI and Python use the intended SQLite
+        env:
+          WANT: ${{ matrix.sqlite }}
+        run: |
+          sqlite3 --version
+          python3 -c 'import os, sqlite3; got, want = sqlite3.sqlite_version, os.environ["WANT"]; print(got); assert want in ("system", got)'
+          test "$WANT" = system || test "$(sqlite3 --version | cut -d' ' -f1)" = "$WANT"
+
+      - name: Lint shell scripts
+        run: shellcheck bin/kidsinc-ledger examples/demo.sh
+
+      - name: Run tests (schema, reports, CLI, lessons)
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run the demo end to end
+        run: ./examples/demo.sh

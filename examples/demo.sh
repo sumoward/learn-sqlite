@@ -1,9 +1,12 @@
 #!/bin/sh
 # End-to-end demo on a throwaway database. Safe to re-run.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-export KIDSINC_DB=${KIDSINC_DB:-$(mktemp -u "${TMPDIR:-/tmp}/kidsinc-demo-XXXXXX.db")}
-trap 'rm -f "$KIDSINC_DB" "$KIDSINC_DB-wal" "$KIDSINC_DB-shm"' EXIT
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+# Always a private scratch database: an inherited KIDSINC_DB must never be
+# seeded or deleted by a demo.
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/kidsinc-demo-XXXXXX")
+trap 'rm -rf "$SCRATCH"' EXIT
+export KIDSINC_DB="$SCRATCH/kidsinc-demo.db"
 
 sh "$ROOT/bin/kidsinc-ledger" init
 sh "$ROOT/bin/kidsinc-ledger" seed

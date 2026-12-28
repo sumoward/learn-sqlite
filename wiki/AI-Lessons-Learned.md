@@ -51,3 +51,22 @@ What the AI got wrong, and what SQLite taught, on Day 11 (2026-12-27).
 6. **EXPLAIN QUERY PLAN is the honest index check** — the test asserts the
    `(child_id, due_on)` index name appears in the plan rather than
    trusting that an index exists.
+
+## What a second review found
+
+The first version passed its 25 tests. A review that ran it in more places,
+and tried to break it, found more. Each item has a regression test.
+
+1. **The demo could delete a real ledger.** It reused an inherited
+   `KIDSINC_DB` and removed that file on exit. Scratch scripts must choose
+   their own paths.
+2. **"3.37+" was never run.** On 3.37.2 the seed fails with `cannot store
+   REAL value in REAL column`. A version floor is a claim to test in CI.
+3. **On SQLite 3.53.0 the wrapper did nothing and reported success,** because
+   `-bail` with `-cmd` exits before the SQL. Test the CLI, not only the SQL
+   through Python, and test more than one version.
+4. **Only `INSERT` was guarded.** An `UPDATE` could over-allocate a payment.
+5. **A check that looks strict may not be.** `date(x) IS NOT NULL` accepted
+   `2027-02-30`.
+6. **`user_version` was written but never read,** so there was no upgrade
+   path: a second `init` just failed on the existing tables.

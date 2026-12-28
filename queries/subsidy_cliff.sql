@@ -7,12 +7,17 @@ WITH scenarios (label, subsidy_fraction) AS (
 totals AS (
     SELECT SUM(gross_cents) AS gross, SUM(subsidy_cents) AS subsidy
     FROM charge
+),
+-- Round once to whole cents so subsidy + family pays always equals gross.
+applied AS (
+    SELECT label, subsidy_fraction, gross,
+           CAST(ROUND(subsidy * subsidy_fraction) AS INTEGER) AS subsidy
+    FROM scenarios CROSS JOIN totals
 )
 SELECT
-    s.label,
-    printf('%.2f', t.gross / 100.0) AS gross_eur,
-    printf('%.2f', t.subsidy * s.subsidy_fraction / 100.0) AS subsidy_eur,
-    printf('%.2f', (t.gross - t.subsidy * s.subsidy_fraction) / 100.0)
-        AS family_pays_eur
-FROM scenarios s CROSS JOIN totals t
-ORDER BY s.subsidy_fraction DESC;
+    label,
+    printf('%.2f', gross / 100.0)             AS gross_eur,
+    printf('%.2f', subsidy / 100.0)           AS subsidy_eur,
+    printf('%.2f', (gross - subsidy) / 100.0) AS family_pays_eur
+FROM applied
+ORDER BY subsidy_fraction DESC;

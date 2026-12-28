@@ -17,7 +17,9 @@ SELECT json_object(
             'balance_cents', balance_cents
         )) FROM v_period_reconciliation
     ),
-    'total_balance_cents', (SELECT SUM(balance_cents) FROM v_charge_balance),
+    'total_balance_cents', (
+        SELECT COALESCE(SUM(balance_cents), 0) FROM v_charge_balance
+    ),
     'unallocated_payments', (
         SELECT COUNT(*) FROM v_unallocated_payment
     )

@@ -3,14 +3,14 @@
 # All logic lives in SQL; this script only picks files and formats output.
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 DB=${KIDSINC_DB:-"$ROOT/kidsinc.db"}
 
 usage() {
     cat <<'EOF'
 Usage: kidsinc-ledger <command> [args]
 
-  init              create the database and apply schema migrations
+  init              create the database, or apply pending migrations
   seed              load seed/sample_data.sql (illustrative data)
   report [name]     run a report from queries/ (default: balance_by_child)
   reports           list available reports
@@ -22,40 +22,82 @@ next to the repo root).
 EOF
 }
 
-# Every connection must opt in to foreign-key enforcement; SQLite defaults
-# it OFF for backwards compatibility. WAL lets a reader run during a write.
+# Feed a script on stdin to the database. Every connection must opt in to
+# foreign-key enforcement; SQLite defaults it OFF for backwards compatibility.
+# (-bail combined with -cmd exits early on SQLite 3.53.0, hence stdin.)
 run_sqlite() {
-    sqlite3 -bail -cmd 'PRAGMA foreign_keys = ON;' "$@"
+    { printf '%s\n' '.timeout 5000' 'PRAGMA foreign_keys = ON;'; cat; } |
+        sqlite3 -bail "$@" "$DB"
+}
+
+require_sqlite() {
+    version=$(sqlite3 --version | cut -d' ' -f1)
+    major=${version%%.*}
+    minor=${version#*.}
+    minor=${minor%%.*}
+    if [ "$major" -lt 3 ] || { [ "$major" -eq 3 ] && [ "$minor" -lt 38 ]; }; then
+        echo "SQLite 3.38 or newer is required (found $version)" >&2
+        exit 1
+    fi
+}
+
+require_db() {
+    [ -f "$DB" ] || { echo "No database at $DB (run: kidsinc-ledger init)" >&2; exit 1; }
+}
+
+user_version() {
+    sqlite3 -bail -noheader -list "$DB" 'PRAGMA user_version;'
+}
+
+# Apply each schema/NNN_*.sql newer than user_version, one transaction each,
+# so a failed migration leaves no half-built schema behind.
+migrate() {
+    current=$(user_version)
+    for f in "$ROOT"/schema/[0-9][0-9][0-9]_*.sql; do
+        number=${f##*/}
+        number=${number%%_*}
+        [ "$number" -gt "$current" ] || continue
+        { echo 'BEGIN IMMEDIATE;'; cat "$f"; echo 'COMMIT;'; } | run_sqlite
+    done
 }
 
 cmd=${1:-}
 case "$cmd" in
+    init|seed|report|sql|shell) require_sqlite ;;
+esac
+case "$cmd" in
     init)
-        run_sqlite "$DB" 'PRAGMA journal_mode = WAL;' >/dev/null
-        run_sqlite "$DB" \
-            ".read $ROOT/schema/001_init.sql" \
-            ".read $ROOT/schema/002_views_triggers.sql"
-        echo "Initialised $DB (user_version $(run_sqlite -noheader -list "$DB" 'PRAGMA user_version;'))"
+        umask 077
+        sqlite3 -bail "$DB" 'PRAGMA journal_mode = WAL;' >/dev/null
+        migrate
+        echo "Initialised $DB (user_version $(user_version))"
         ;;
     seed)
-        run_sqlite "$DB" ".read $ROOT/seed/sample_data.sql"
+        require_db
+        { echo 'BEGIN IMMEDIATE;'; cat "$ROOT/seed/sample_data.sql"; echo 'COMMIT;'; } | run_sqlite
         echo "Seeded sample data into $DB"
         ;;
     report)
         name=${2:-balance_by_child}
         file="$ROOT/queries/$name.sql"
+        case "$name" in
+            *[!a-z0-9_]*) file= ;;
+        esac
         [ -f "$file" ] || { echo "No such report: $name (try: kidsinc-ledger reports)" >&2; exit 2; }
-        run_sqlite -header -column "$DB" ".read $file"
+        require_db
+        { echo 'PRAGMA query_only = ON;'; cat "$file"; } | run_sqlite -header -column
         ;;
     reports)
         for f in "$ROOT"/queries/*.sql; do basename "$f" .sql; done
         ;;
     sql)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
-        run_sqlite -header -column "$DB" "$2"
+        require_db
+        printf '%s\n' "$2" | run_sqlite -header -column
         ;;
     shell)
-        run_sqlite "$DB"
+        require_db
+        exec sqlite3 -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys = ON;' "$DB"
         ;;
     ''|-h|--help|help)
         usage

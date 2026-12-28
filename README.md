@@ -126,7 +126,7 @@ Reports run with `PRAGMA query_only`.
 
 ## Tests
 
-57 tests. SQLite ships no test framework for application SQL, so the
+58 tests. SQLite ships no test framework for application SQL, so the
 harness is Python's standard-library `unittest`:
 
 ```sh
@@ -144,6 +144,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs them, plus
 
 ```text
 bin/kidsinc-ledger                 CLI wrapper (init/seed/report/sql/shell)
+bin/connection.sql                 per-connection settings for scripts
 lessons/                           ten runnable lessons
 schema/001_init.sql                tables, constraints, indexes
 schema/002_views_triggers.sql      views, guard triggers, audit log

@@ -113,6 +113,18 @@ class CliTests(unittest.TestCase):
         self.assertEqual(
             self.query("SELECT COUNT(*) FROM payment WHERE id = 60"), [(0,)])
 
+    def test_redirected_shell_exits_while_stdin_stays_open(self):
+        self.ok("init")
+        env = dict(os.environ, KIDSINC_DB=str(self.db))
+        for line, failed in (("SELECT nope;\n", True), (".quit\n", False)):
+            with self.subTest(line=line), subprocess.Popen(
+                    ["sh", str(ROOT / "bin" / "kidsinc-ledger"), "shell"],
+                    env=env, text=True, stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+                proc.stdin.write(line)
+                proc.stdin.flush()
+                self.assertEqual(proc.wait(timeout=10) != 0, failed)
+
     def test_replacing_a_payment_audits_the_removed_row(self):
         replace = ("INSERT OR REPLACE INTO payment (paid_on, amount_cents,"
                    " reference) VALUES ('2027-03-01', 2, 'PAY-UNALLOCATED');")

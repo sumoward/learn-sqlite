@@ -196,6 +196,16 @@ class UpdateGuardTests(unittest.TestCase):
             "SELECT event FROM audit_log ORDER BY id DESC LIMIT 2")]
         self.assertEqual(events, ["payment_deleted", "payment_amended"])
 
+    def test_amendment_audit_shows_method_and_note_changes(self):
+        self.db.execute(
+            "UPDATE payment SET method = 'cash', note = 'at desk' WHERE id = 5")
+        before, after = self.db.execute(
+            "SELECT detail FROM audit_log ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0].split(" -> ")
+        self.assertNotIn("at desk", before)
+        self.assertIn(" cash ", after)
+        self.assertIn("note 'at desk'", after)
+
 
 class ReportTests(unittest.TestCase):
     def setUp(self):

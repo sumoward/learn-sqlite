@@ -102,9 +102,9 @@ AFTER UPDATE ON payment
 BEGIN
     INSERT INTO audit_log (event, detail)
     VALUES ('payment_amended',
-            printf('%s %d cents ref %s -> %s %d cents ref %s',
-                   OLD.paid_on, OLD.amount_cents, OLD.reference,
-                   NEW.paid_on, NEW.amount_cents, NEW.reference));
+            printf('%s %d cents %s ref %s note %Q -> %s %d cents %s ref %s note %Q',
+                   OLD.paid_on, OLD.amount_cents, OLD.method, OLD.reference, OLD.note,
+                   NEW.paid_on, NEW.amount_cents, NEW.method, NEW.reference, NEW.note));
 END;
 
 CREATE TRIGGER trg_payment_delete_audit

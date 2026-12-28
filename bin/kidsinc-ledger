@@ -101,6 +101,9 @@ case "$cmd" in
         ;;
     shell)
         require_db
+        # A redirected script must stop at its first error, or a later COMMIT
+        # would save half a transaction.
+        [ -t 0 ] || { run_sqlite; exit; }
         exec sqlite3 -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys = ON;' "$DB"
         ;;
     ''|-h|--help|help)

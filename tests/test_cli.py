@@ -22,9 +22,9 @@ class CliTests(unittest.TestCase):
         self.tmp = pathlib.Path(tmp.name)
         self.db = self.tmp / "ledger.db"
 
-    def run_script(self, script, *args, db=None):
+    def run_script(self, script, *args, db=None, stdin=None):
         env = dict(os.environ, KIDSINC_DB=str(db or self.db))
-        return subprocess.run(["sh", str(script), *args], env=env,
+        return subprocess.run(["sh", str(script), *args], env=env, input=stdin,
                               capture_output=True, text=True, timeout=60)
 
     def cli(self, *args, **kwargs):
@@ -99,6 +99,19 @@ class CliTests(unittest.TestCase):
                                  " VALUES (9, 9, 'x', 1, '2027-01-01')")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FOREIGN KEY", result.stderr)
+
+    def test_redirected_shell_script_stops_at_the_first_error(self):
+        self.ok("init")
+        self.ok("seed")
+        result = self.cli("shell", stdin=(
+            "BEGIN;\n"
+            "INSERT INTO payment (id, paid_on, amount_cents, reference)"
+            " VALUES (60, '2027-03-01', 100, 'PAY-HALF');\n"
+            "INSERT INTO payment_allocation VALUES (60, 9, 101);\n"
+            "COMMIT;\n"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(
+            self.query("SELECT COUNT(*) FROM payment WHERE id = 60"), [(0,)])
 
     def test_commands_do_not_create_a_missing_database(self):
         for args in (["seed"], ["report"], ["sql", "SELECT 1"], ["shell"]):

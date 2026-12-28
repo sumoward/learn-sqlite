@@ -24,10 +24,12 @@ EOF
 
 # Feed a script on stdin to the database. Every connection must opt in to
 # foreign-key enforcement; SQLite defaults it OFF for backwards compatibility.
+# recursive_triggers makes rows removed by REPLACE fire delete triggers.
 # (-bail combined with -cmd exits early on SQLite 3.53.0, hence stdin.)
 # -init /dev/null stops ~/.sqliterc from changing what scripts print.
 run_sqlite() {
-    { printf '%s\n' '.timeout 5000' 'PRAGMA foreign_keys = ON;'; cat; } |
+    { printf '%s\n' '.timeout 5000' 'PRAGMA foreign_keys = ON;' \
+        'PRAGMA recursive_triggers = ON;'; cat; } |
         sqlite3 -init /dev/null -bail "$@" "$DB"
 }
 
@@ -104,7 +106,8 @@ case "$cmd" in
         # A redirected script must stop at its first error, or a later COMMIT
         # would save half a transaction.
         [ -t 0 ] || { run_sqlite; exit; }
-        exec sqlite3 -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys = ON;' "$DB"
+        exec sqlite3 -cmd '.timeout 5000' -cmd 'PRAGMA foreign_keys = ON;' \
+            -cmd 'PRAGMA recursive_triggers = ON;' "$DB"
         ;;
     ''|-h|--help|help)
         usage

@@ -113,6 +113,17 @@ class CliTests(unittest.TestCase):
         self.assertEqual(
             self.query("SELECT COUNT(*) FROM payment WHERE id = 60"), [(0,)])
 
+    def test_replacing_a_payment_audits_the_removed_row(self):
+        replace = ("INSERT OR REPLACE INTO payment (paid_on, amount_cents,"
+                   " reference) VALUES ('2027-03-01', 2, 'PAY-UNALLOCATED');")
+        self.ok("init")
+        self.ok("seed")
+        self.ok("sql", replace)
+        self.assertEqual(self.cli("shell", stdin=replace).returncode, 0)
+        self.assertEqual(self.query(
+            "SELECT COUNT(*) FROM audit_log WHERE event = 'payment_deleted'"),
+            [(2,)])
+
     def test_commands_do_not_create_a_missing_database(self):
         for args in (["seed"], ["report"], ["sql", "SELECT 1"], ["shell"]):
             with self.subTest(args=args):

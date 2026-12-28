@@ -81,7 +81,9 @@ due_on      child    period              description                     balance
 4. **Foreign keys** with deliberate `ON DELETE RESTRICT`/`CASCADE` choices
    (a child with charges cannot be deleted; allocations die with their
    payment). Enforcement needs `PRAGMA foreign_keys = ON` per connection —
-   the wrapper and tests both set it.
+   the wrapper and tests both set it. The wrapper also sets
+   `PRAGMA recursive_triggers = ON`, without which a payment removed by
+   `INSERT OR REPLACE` is not audited; set both if you use `sqlite3` directly.
 5. **Triggers** for cross-row rules a CHECK cannot express: allocations
    against a charge cannot exceed its net amount and allocations from a
    payment cannot exceed the payment, whether rows are inserted or updated;
